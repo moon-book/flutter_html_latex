@@ -5,12 +5,20 @@ const _displayFracCommand = r'\dfrac';
 ///
 /// Inline math is rendered in text style, where `\frac` shrinks its numerator
 /// and denominator to script size. Promoting only top-level fractions keeps
-/// the fraction readable while leaving nested fractions and fractions inside
-/// `^`/`_` scripts (or any `{...}` group) in their natural, smaller size.
+/// the fraction readable while leaving nested fractions, fractions inside
+/// `^`/`_` scripts and fractions inside command arguments (`\sqrt{...}`, ...)
+/// in their natural, smaller size.
+///
+/// Bare `{...}` groups that only wrap content (e.g. `{y=\frac{1}{2}}`, common
+/// in MathType/editor output) do not change the math style, so they are
+/// treated as transparent and fractions inside them are promoted too.
 String promoteInlineFractions(String tex) {
   if (!tex.contains(_fracCommand)) return tex;
 
+  final closingBraces = _matchBraces(tex);
   final buffer = StringBuffer();
+  // One entry per open `{`: true when the group raises the effective depth.
+  final groupStack = <bool>[];
   var depth = 0;
   var i = 0;
 
@@ -23,20 +31,86 @@ String promoteInlineFractions(String tex) {
         i += _fracCommand.length;
         continue;
       }
-      // Copy the backslash together with the escaped char (e.g. `\{`, `\\`).
+      // Copy the backslash together with the escaped char (e.g. `\{`, `\`).
       final end = i + 2 <= tex.length ? i + 2 : tex.length;
       buffer.write(tex.substring(i, end));
       i = end;
       continue;
     }
 
-    if (char == '{') depth++;
-    if (char == '}' && depth > 0) depth--;
+    if (char == '{') {
+      final isOpaque = !_isTransparentGroup(tex, i, closingBraces[i]);
+      groupStack.add(isOpaque);
+      if (isOpaque) depth++;
+    }
+    if (char == '}' && groupStack.isNotEmpty) {
+      if (groupStack.removeLast()) depth--;
+    }
     buffer.write(char);
     i++;
   }
 
   return buffer.toString();
+}
+
+/// Maps the index of each unescaped `{` to the index of its matching `}`
+/// (absent when unbalanced).
+Map<int, int> _matchBraces(String tex) {
+  final result = <int, int>{};
+  final openStack = <int>[];
+  var i = 0;
+  while (i < tex.length) {
+    final char = tex[i];
+    if (char == r'\') {
+      i += 2;
+      continue;
+    }
+    if (char == '{') openStack.add(i);
+    if (char == '}' && openStack.isNotEmpty) result[openStack.removeLast()] = i;
+    i++;
+  }
+  return result;
+}
+
+/// A group is transparent when it is neither a command/script argument nor
+/// the base of a following `^`/`_`.
+bool _isTransparentGroup(String tex, int open, int? close) {
+  if (close == null) return false;
+  if (_isArgumentGroup(tex, open)) return false;
+  final next = _nextNonSpace(tex, close + 1);
+  return next < 0 || (tex[next] != '^' && tex[next] != '_');
+}
+
+bool _isArgumentGroup(String tex, int open) {
+  final prev = _previousNonSpace(tex, open - 1);
+  if (prev < 0) return false;
+  final char = tex[prev];
+  // Script argument, further argument of a command (`\frac{a}{b}`) or
+  // argument after an optional one (`\sqrt[3]{x}`).
+  if ('^_}]'.contains(char)) return true;
+  if (!_isAsciiLetter(tex.codeUnitAt(prev))) return false;
+
+  var start = prev;
+  while (start > 0 && _isAsciiLetter(tex.codeUnitAt(start - 1))) {
+    start--;
+  }
+  return start > 0 && tex[start - 1] == r'\';
+}
+
+int _previousNonSpace(String tex, int from) {
+  var j = from;
+  while (j >= 0 && tex[j].trim().isEmpty) {
+    j--;
+  }
+  return j;
+}
+
+int _nextNonSpace(String tex, int from) {
+  var j = from;
+  while (j < tex.length && tex[j].trim().isEmpty) {
+    j++;
+  }
+  return j < tex.length ? j : -1;
 }
 
 bool _isFracAt(String tex, int index) {
@@ -47,10 +121,7 @@ bool _isFracAt(String tex, int index) {
 }
 
 bool _followsScriptMarker(String tex, int index) {
-  var j = index - 1;
-  while (j >= 0 && tex[j].trim().isEmpty) {
-    j--;
-  }
+  final j = _previousNonSpace(tex, index - 1);
   return j >= 0 && (tex[j] == '^' || tex[j] == '_');
 }
 
