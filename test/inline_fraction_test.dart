@@ -83,6 +83,56 @@ void main() {
       );
     });
 
+    test('promotes \\frac inside a bare wrapping group (q11805299)', () {
+      expect(
+        promoteInlineFractions(r'{y=\frac{x-1}{\sqrt{x^2-2 x+3}}}'),
+        r'{y=\dfrac{x-1}{\sqrt{x^2-2 x+3}}}',
+      );
+      expect(
+        promoteInlineFractions(
+          r'{y=\frac{\sqrt{2024-1012 x}}{|2 x-1|-x}}',
+        ),
+        r'{y=\dfrac{\sqrt{2024-1012 x}}{|2 x-1|-x}}',
+      );
+      expect(
+        promoteInlineFractions(
+          r'{D=(-\infty ; 2] \backslash\left\{1 ; \frac{1}{3}\right\}}',
+        ),
+        r'{D=(-\infty ; 2] \backslash\left\{1 ; \dfrac{1}{3}\right\}}',
+      );
+    });
+
+    test('promotes \\frac inside nested bare groups', () {
+      expect(
+        promoteInlineFractions(r'a={{\frac{1}{2}}}'),
+        r'a={{\dfrac{1}{2}}}',
+      );
+    });
+
+    test('keeps \\frac inside command arguments small', () {
+      expect(
+        promoteInlineFractions(r'\sqrt{\frac{1}{2}}'),
+        r'\sqrt{\frac{1}{2}}',
+      );
+      expect(
+        promoteInlineFractions(r'\sqrt {\frac{1}{2}}'),
+        r'\sqrt {\frac{1}{2}}',
+      );
+      expect(
+        promoteInlineFractions(r'\sqrt[3]{\frac{1}{2}}'),
+        r'\sqrt[3]{\frac{1}{2}}',
+      );
+      expect(
+        promoteInlineFractions(r'\text{a}{\frac{1}{2}}'),
+        r'\text{a}{\frac{1}{2}}',
+      );
+    });
+
+    test('keeps \\frac inside a group used as script base small', () {
+      expect(promoteInlineFractions(r'{\frac{1}{2}}^2'), r'{\frac{1}{2}}^2');
+      expect(promoteInlineFractions(r'{\frac{1}{2}} _n'), r'{\frac{1}{2}} _n');
+    });
+
     test('returns input unchanged when it has no fraction', () {
       expect(promoteInlineFractions(r'P(A|B)=0,5'), r'P(A|B)=0,5');
     });

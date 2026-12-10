@@ -7,6 +7,8 @@ import 'flutter_html_latex_runtime.dart';
 import 'helper/array_column_spec.dart';
 import 'helper/inline_fraction.dart';
 import 'helper/left_aligned_blocks.dart';
+import 'helper/scroll_baseline.dart';
+import 'helper/trim_latex.dart';
 import 'latex_style_data.dart';
 import 'latex_widget_factory_config.dart';
 import 'style_parser.dart';
@@ -603,10 +605,12 @@ Widget _wrapResponsive({
     return child;
   }
 
-  return SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    physics: const BouncingScrollPhysics(),
-    child: child,
+  return ScrollBaseline(
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      child: ScrollBaselineSource(child: child),
+    ),
   );
 }
 
@@ -623,8 +627,17 @@ bool _shouldCenterInlineMath({required String rawText, required bool forceInline
   }
 
   final parsed = _parseLatex(rawText);
-  return parsed != null && !parsed.displayMode;
+  if (parsed == null || parsed.displayMode) {
+    return false;
+  }
+
+  // Only fractions sit symmetrically around the math axis, so centering them
+  // looks right. Everything else (overlines, primes, sub/superscripts) is
+  // asymmetric: centering pushes its baseline below the surrounding text.
+  return _fractionCommand.hasMatch(parsed.tex);
 }
+
+final _fractionCommand = RegExp(r'\\(?:[dtc]?frac|[dt]?binom|over)(?![a-zA-Z])');
 
 _LatexPayload? _parseLatex(String rawText) {
   final raw = rawText.trim();
@@ -643,7 +656,7 @@ _LatexPayload? _parseLatex(String rawText) {
     if (raw.startsWith(wrapper.open) && raw.endsWith(wrapper.close)) {
       final start = wrapper.open.length;
       final end = raw.length - wrapper.close.length;
-      final inner = raw.substring(start, end).trim();
+      final inner = trimLatex(raw.substring(start, end));
       if (inner.isEmpty) {
         return null;
       }
