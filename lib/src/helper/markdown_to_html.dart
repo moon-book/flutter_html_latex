@@ -215,7 +215,8 @@ String _extractDollarMathExpressions(
 /// currency (`$1 Billion`, `$ 5`), Pandoc's `tex_math_dollars` closing rules
 /// apply: the closing `$` must not be preceded by whitespace nor followed by
 /// a digit, and the first `$` failing them ends the search (inside real
-/// LaTeX every unescaped `$` is a delimiter). Openers that do not start with
+/// LaTeX every unescaped `$` is a delimiter) unless the text up to it holds
+/// LaTeX markup, as in `$90^\circ $`. Openers that do not start with
 /// a digit keep the legacy "next `$` closes" behaviour, so existing data
 /// such as MathType output `$\Rightarrow $` still renders as math.
 int _findSingleDollarClose(String text, int start) {
@@ -232,7 +233,9 @@ int _findSingleDollarClose(String text, int start) {
       continue;
     }
 
-    if (!isCurrencyLike || _isValidClosingDollar(text, index)) {
+    if (!isCurrencyLike ||
+        _isValidClosingDollar(text, index) ||
+        _looksLikeLatex(text.substring(start, index))) {
       return index;
     }
 
@@ -241,6 +244,12 @@ int _findSingleDollarClose(String text, int start) {
 
   return -1;
 }
+
+/// True when [content] holds LaTeX markup (`\command`, `^`, `{`), so a
+/// digit-led opener such as `$90^\circ $` is a formula, not currency.
+bool _looksLikeLatex(String content) => _latexMarker.hasMatch(content);
+
+final _latexMarker = RegExp(r'\\[a-zA-Z]|[\^{]');
 
 /// True when the text right after an opening `$` (ignoring spaces) is a
 /// digit, as in `$97 Million` or `$ 5`.
