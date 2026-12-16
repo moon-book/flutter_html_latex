@@ -195,6 +195,12 @@ String _extractDollarMathExpressions(
     }
 
     if (text.codeUnitAt(index) == _dollarCodeUnit) {
+      if (_isCurrencySuffix(text, index)) {
+        buffer.writeCharCode(_dollarCodeUnit);
+        index++;
+        continue;
+      }
+
       final closeIndex = _findSingleDollarClose(text, index + 1);
       if (closeIndex == -1) {
         buffer.writeCharCode(_dollarCodeUnit);
@@ -277,6 +283,24 @@ bool _looksLikeCurrencyOpener(String text, int start) {
 
   return false;
 }
+
+/// True when the `$` at [index] is a currency unit written after an amount,
+/// as in `40.000 $/năm` or `4300 $.`: the nearest non-space character before
+/// it is a digit, and right after it comes whitespace, punctuation or the end.
+bool _isCurrencySuffix(String text, int index) {
+  var before = index - 1;
+  while (before >= 0 && text.codeUnitAt(before) == _spaceCodeUnit) {
+    before--;
+  }
+  if (before < 0 || !_isDigit(text.codeUnitAt(before))) {
+    return false;
+  }
+
+  final after = index + 1;
+  return after >= text.length || _currencySuffixFollower.hasMatch(text[after]);
+}
+
+final _currencySuffixFollower = RegExp(r'[\s/.,;:!?)\]<&]');
 
 bool _isValidClosingDollar(String text, int index) {
   final previous = text[index - 1];

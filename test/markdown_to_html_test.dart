@@ -65,6 +65,48 @@ void main() {
       expect(html, contains(r'<span class="math-inline">\(y = 2\)</span>'));
     });
 
+    test('keeps dollar written after an amount as currency', () {
+      const markdown =
+          r'Nhật 40.000 $/năm, còn Malaysia là 4300 $/năm.<br>'
+          r'<img src="x.png"><br>'
+          r'Nhật là: $40000.0,7 = 28000\left(USD\right).$&nbsp;<br>'
+          r'Malaysia là: $4300.0,8 = 3440\left(USD\right).$';
+
+      final html = convertMarkdownToHtmlLatex(markdown);
+
+      expect(html, contains(r'Nhật 40.000 $/năm, còn Malaysia là 4300 $/năm.'));
+      expect(
+        html,
+        contains(
+          r'<span class="math-inline">\(40000.0,7 = 28000\left(USD\right).\)</span>',
+        ),
+      );
+      expect(
+        html,
+        contains(
+          r'<span class="math-inline">\(4300.0,8 = 3440\left(USD\right).\)</span>',
+        ),
+      );
+      expect('math-inline'.allMatches(html).length, 2);
+    });
+
+    test('keeps currency suffix at end of text and before punctuation', () {
+      final html = convertMarkdownToHtmlLatex(r'Giá 5 $, 10 $. Tổng 15 $');
+
+      expect(html, contains(r'Giá 5 $, 10 $. Tổng 15 $'));
+      expect(html, isNot(contains('math-inline')));
+    });
+
+    test('still opens formula after a number when followed by math', () {
+      final html = convertMarkdownToHtmlLatex(r'Câu 2 $x^2$ và 3 $\frac{1}{2}$');
+
+      expect(html, contains(r'<span class="math-inline">\(x^2\)</span>'));
+      expect(
+        html,
+        contains(r'<span class="math-inline">\(\frac{1}{2}\)</span>'),
+      );
+    });
+
     test('renders escaped dollar as a literal dollar', () {
       final html = convertMarkdownToHtmlLatex(r'Gia \$5 va \$10, $x$');
 
