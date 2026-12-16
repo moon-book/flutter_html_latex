@@ -125,8 +125,20 @@ String _decodeHtmlEntities(String text) {
 }
 
 String _normalizeLatex(String latex) {
-  return _normalizeAlignEnvironment(_decodeHtmlEntities(latex));
+  return _normalizeAlignEnvironment(
+    _decodeHtmlEntities(_stripBrTags(latex)),
+  );
 }
+
+/// `<br>` tags have no meaning inside LaTeX. They show up when a source turns
+/// every `\n` into `<br/>`, including line breaks inside `$...$`; left in,
+/// they render as literal `<br/>` symbols and hide MathType's left-aligned
+/// rows from the left-aligned block rewrite.
+String _stripBrTags(String latex) {
+  return latex.replaceAll(_brTag, ' ');
+}
+
+final _brTag = RegExp(r'<br\s*/?>', caseSensitive: false);
 
 String _normalizeAlignEnvironment(String latex) {
   return latex

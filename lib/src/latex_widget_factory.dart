@@ -119,7 +119,7 @@ class _MathWidgetBuilder {
     if (forceDisplayMode) displayMode = true;
     if (forceInlineMode) displayMode = false;
 
-    final normalizedTex = normalizeLeftAlignedBlocks(expandArrayColumnRepeats(parsed.tex));
+    final normalizedTex = shrinkScriptFractions(normalizeLeftAlignedBlocks(expandArrayColumnRepeats(parsed.tex)));
     final tex = !displayMode && config.inlineFracAsDisplay ? promoteInlineFractions(normalizedTex) : normalizedTex;
 
     return LayoutBuilder(
@@ -632,12 +632,11 @@ bool _shouldCenterInlineMath({required String rawText, required bool forceInline
   }
 
   // Only fractions sit symmetrically around the math axis, so centering them
-  // looks right. Everything else (overlines, primes, sub/superscripts) is
-  // asymmetric: centering pushes its baseline below the surrounding text.
-  return _fractionCommand.hasMatch(parsed.tex);
+  // looks right. Everything else (overlines, primes, sub/superscripts, and
+  // fractions inside scripts) is asymmetric: centering pushes its baseline
+  // below the surrounding text.
+  return hasFractionOutsideScripts(parsed.tex);
 }
-
-final _fractionCommand = RegExp(r'\\(?:[dtc]?frac|[dt]?binom|over)(?![a-zA-Z])');
 
 _LatexPayload? _parseLatex(String rawText) {
   final raw = rawText.trim();
