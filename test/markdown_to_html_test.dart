@@ -229,5 +229,20 @@ $$''';
       expect(html, contains('Cl<sub>2</sub>'));
       expect(html, contains('<span class="math-inline">\\(Z = 17\\)</span>'));
     });
+
+    test('digit-led formula with space before closing dollar stays math', () {
+      final html = convertMarkdownToHtmlLatex(
+        r'Cho $\sin \alpha  = \frac{1}{3}$, với $90^\circ  < \alpha  < 180^\circ $. Tính $\cos \alpha $.',
+      );
+
+      expect(
+        html,
+        contains(
+          r'<span class="math-inline">\(90^\circ  &lt; \alpha  &lt; 180^\circ\)</span>',
+        ),
+      );
+      expect(html, contains(r'<span class="math-inline">\(\cos \alpha\)</span>'));
+      expect(html, isNot(contains(r'$')));
+    });
   });
 }

@@ -137,4 +137,48 @@ void main() {
       expect(promoteInlineFractions(r'P(A|B)=0,5'), r'P(A|B)=0,5');
     });
   });
+
+  group('shrinkScriptFractions', () {
+    test('rewrites \\dfrac inside a braced subscript to \\frac', () {
+      expect(
+        shrinkScriptFractions(r'\log_{3}\left(x^{2}+4x\right)+\log_{\dfrac{1}{3}}5=0'),
+        r'\log_{3}\left(x^{2}+4x\right)+\log_{\frac{1}{3}}5=0',
+      );
+    });
+
+    test('rewrites \\dfrac right after a script marker', () {
+      expect(shrinkScriptFractions(r'2^ \dfrac{1}{3}'), r'2^ \frac{1}{3}');
+    });
+
+    test('rewrites \\dfrac nested deeper in a superscript', () {
+      expect(
+        shrinkScriptFractions(r'e^{x+\sqrt{\dfrac{1}{2}}}'),
+        r'e^{x+\sqrt{\frac{1}{2}}}',
+      );
+    });
+
+    test('keeps \\dfrac outside scripts and other commands untouched', () {
+      expect(
+        shrinkScriptFractions(r'\dfrac{1}{x_1}+a_{\dfracx}+{x}^{2}\dfrac{1}{2}'),
+        r'\dfrac{1}{x_1}+a_{\dfracx}+{x}^{2}\dfrac{1}{2}',
+      );
+    });
+  });
+
+  group('hasFractionOutsideScripts', () {
+    test('ignores fractions inside scripts', () {
+      expect(hasFractionOutsideScripts(r'\log_{\dfrac{1}{3}}5=0'), isFalse);
+      expect(hasFractionOutsideScripts(r'2^\frac{1}{3}+x'), isFalse);
+    });
+
+    test('detects fractions outside scripts', () {
+      expect(hasFractionOutsideScripts(r'y=\frac{1}{x_1}'), isTrue);
+      expect(hasFractionOutsideScripts(r'a_{1}+\left(\tfrac{1}{2}\right)'), isTrue);
+      expect(hasFractionOutsideScripts(r'{x}^{2}+\dbinom{n}{k}'), isTrue);
+    });
+
+    test('does not treat \\overline as a fraction', () {
+      expect(hasFractionOutsideScripts(r'\overline{AB}'), isFalse);
+    });
+  });
 }

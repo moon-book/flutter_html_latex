@@ -127,3 +127,69 @@ bool _followsScriptMarker(String tex, int index) {
 
 bool _isAsciiLetter(int code) =>
     (code >= 0x41 && code <= 0x5A) || (code >= 0x61 && code <= 0x7A);
+
+const _scriptDisplayFrac = r'\dfrac';
+final _anyFraction = RegExp(r'\\(?:[dtc]?frac|[dt]?binom|over)(?![a-zA-Z])');
+
+/// Rewrites `\dfrac` inside `^`/`_` scripts (e.g. `\log_{\dfrac{1}{3}}`) to
+/// `\frac`, so the fraction keeps the small script size instead of being
+/// forced to display size.
+String shrinkScriptFractions(String tex) {
+  if (!tex.contains(_scriptDisplayFrac)) return tex;
+
+  final buffer = StringBuffer();
+  var copied = 0;
+  for (final (index, inScript) in _commands(tex)) {
+    if (!inScript || !_isCommandAt(tex, index, _scriptDisplayFrac)) continue;
+    buffer
+      ..write(tex.substring(copied, index))
+      ..write(_fracCommand);
+    copied = index + _scriptDisplayFrac.length;
+  }
+  buffer.write(tex.substring(copied));
+  return buffer.toString();
+}
+
+/// Whether [tex] has a fraction outside `^`/`_` scripts. A fraction inside a
+/// script only adds depth below the baseline, so it does not make the formula
+/// symmetric around the math axis.
+bool hasFractionOutsideScripts(String tex) {
+  for (final (index, inScript) in _commands(tex)) {
+    if (!inScript && _anyFraction.matchAsPrefix(tex, index) != null) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Yields the index of every `\` command in [tex] and whether it sits inside
+/// a `^`/`_` script (a braced script group, or the command right after the
+/// marker as in `_\frac{1}{3}`).
+Iterable<(int, bool)> _commands(String tex) sync* {
+  final closingBraces = _matchBraces(tex);
+  // Closing indexes of the script groups enclosing the cursor, innermost last.
+  final scriptEnds = <int>[];
+  var i = 0;
+  while (i < tex.length) {
+    while (scriptEnds.isNotEmpty && i > scriptEnds.last) {
+      scriptEnds.removeLast();
+    }
+    final char = tex[i];
+    if (char == r'\') {
+      yield (i, scriptEnds.isNotEmpty || _followsScriptMarker(tex, i));
+      i += 2;
+      continue;
+    }
+    if (char == '{' && _followsScriptMarker(tex, i)) {
+      final close = closingBraces[i];
+      if (close != null) scriptEnds.add(close);
+    }
+    i++;
+  }
+}
+
+bool _isCommandAt(String tex, int index, String command) {
+  if (!tex.startsWith(command, index)) return false;
+  final next = index + command.length;
+  return next >= tex.length || !_isAsciiLetter(tex.codeUnitAt(next));
+}
