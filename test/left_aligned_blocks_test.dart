@@ -130,6 +130,8 @@ void main() {
                 primaryScaleInline: 1.18,
                 primaryScaleBlock: 1.0,
                 mathJaxSupported: true,
+                // Count whole formulas: keep each inline formula in one span.
+                autoLineBreakDisplayOnly: true,
               ),
             ),
           ),
@@ -158,6 +160,8 @@ void main() {
               primaryScaleInline: 1.18,
               primaryScaleBlock: 1.0,
               mathJaxSupported: true,
+              // Count whole formulas: keep each inline formula in one span.
+              autoLineBreakDisplayOnly: true,
             ),
           ),
         ),

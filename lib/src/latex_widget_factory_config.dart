@@ -37,7 +37,7 @@ class LatexHtmlWidgetFactoryConfig {
     this.mathJaxSupported = false,
     this.responsiveLayout = true,
     this.autoLineBreak = true,
-    this.autoLineBreakDisplayOnly = true,
+    this.autoLineBreakDisplayOnly = false,
     this.lineBreakRelPenalty = 500,
     this.lineBreakBinOpPenalty = 700,
     this.enforceNoBreak = true,
@@ -155,8 +155,11 @@ class LatexHtmlWidgetFactoryConfig {
 
   /// Restrict automatic line breaking to display/block formulas.
   ///
-  /// Default: true
-  /// This keeps inline formulas from being broken inside normal paragraph text.
+  /// Default: false
+  /// When false, long inline formulas are split after their top-level
+  /// relations and binary operators into separate inline spans, so they wrap
+  /// with the surrounding text. Set to true to keep every inline formula in
+  /// one span (it scrolls horizontally when too wide).
   final bool autoLineBreakDisplayOnly;
 
   /// Penalty used for relation operator breakpoints.
