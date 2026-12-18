@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_math_fork/ast.dart' show EquationRowNode, SyntaxTree;
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_tex/flutter_tex.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
@@ -67,21 +68,187 @@ class LatexHtmlWidgetFactory extends WidgetFactory {
           ? PlaceholderAlignment.middle
           : PlaceholderAlignment.baseline;
 
+      final inlineParts = _splitInlineMath(
+        rawText: tree.element.text,
+        forceDisplayMode: forceDisplayMode,
+        forceInlineMode: forceInlineMode,
+      );
+
       tree.register(
-        BuildOp.inline(
-          alignment: inlineAlignment,
-          onRenderInlineBlock: (mathTree, _) => _MathWidgetBuilder(
-            config: config,
-            tree: mathTree,
-            forceDisplayMode: forceDisplayMode,
-            forceInlineMode: forceInlineMode,
-          ).build(),
-        ),
+        inlineParts == null
+            ? BuildOp.inline(
+                alignment: inlineAlignment,
+                onRenderInlineBlock: (mathTree, _) => _MathWidgetBuilder(
+                  config: config,
+                  tree: mathTree,
+                  forceDisplayMode: forceDisplayMode,
+                  forceInlineMode: forceInlineMode,
+                ).build(),
+              )
+            : _inlinePartsOp(parts: inlineParts, alignment: inlineAlignment),
       );
     }
 
     super.parse(tree);
   }
+
+  /// Splits a long inline formula at its TeX break points (after top-level
+  /// relations and binary operators) so each part becomes its own inline
+  /// span and the paragraph can wrap between them like normal text.
+  ///
+  /// Returns null when the formula should stay a single span.
+  List<SyntaxTree>? _splitInlineMath({
+    required String rawText,
+    required bool forceDisplayMode,
+    required bool forceInlineMode,
+  }) {
+    if (!config.autoLineBreak ||
+        !config.responsiveLayout ||
+        config.autoLineBreakDisplayOnly ||
+        config.customMathBuilder != null) {
+      return null;
+    }
+
+    final parsed = _parseLatex(rawText);
+    if (parsed == null) {
+      return null;
+    }
+
+    final displayMode =
+        (parsed.displayMode || forceDisplayMode) && !forceInlineMode;
+    if (displayMode) {
+      return null;
+    }
+
+    final tex = _prepareTex(parsed.tex, displayMode: false, config: config);
+    if (tex.length < _kInlineBreakMinTexLength) {
+      return null;
+    }
+
+    if (config.enableFallback &&
+        _shouldPreferMath2Svg(config, tex, isDisplayMode: false)) {
+      return null;
+    }
+
+    final math = Math.tex(
+      tex,
+      mathStyle: MathStyle.text,
+      settings: const TexParserSettings(strict: Strict.ignore),
+    );
+    if (math.parseError != null) {
+      return null;
+    }
+
+    final List<Math> parts;
+    try {
+      parts = math
+          .texBreak(
+            relPenalty: config.lineBreakRelPenalty,
+            binOpPenalty: config.lineBreakBinOpPenalty,
+            enforceNoBreak: config.enforceNoBreak,
+          )
+          .parts;
+    } on Object {
+      return null;
+    }
+
+    final asts = [for (final part in parts) part.ast];
+    if (asts.length <= 1 || asts.contains(null)) {
+      return null;
+    }
+
+    return [
+      for (var i = 0; i < asts.length; i++)
+        i < asts.length - 1 ? _withTrailingOrd(asts[i]!) : asts[i]!,
+    ];
+  }
+
+  BuildOp _inlinePartsOp({
+    required List<SyntaxTree> parts,
+    required PlaceholderAlignment alignment,
+  }) {
+    return BuildOp.v2(
+      debugLabel: 'math-inline-parts',
+      onParsed: (mathTree) {
+        final parent = mathTree.parent;
+        final sub = parent.sub();
+        for (final part in parts) {
+          sub.append(
+            WidgetBit.inline(
+              parent,
+              _MathWidgetBuilder(
+                config: config,
+                tree: mathTree,
+                forceDisplayMode: false,
+                forceInlineMode: true,
+              ).buildPart(part),
+              alignment: alignment,
+            ),
+          );
+        }
+        return sub;
+      },
+      priority: kPriorityInlineBlockDefault,
+    );
+  }
+}
+
+bool _shouldPreferMath2Svg(
+  LatexHtmlWidgetFactoryConfig config,
+  String tex, {
+  required bool isDisplayMode,
+}) {
+  if (!config.mathJaxSupported) {
+    return false;
+  }
+
+  // Keep flutter_math_fork as default renderer for quality/performance.
+  // Only pre-route known risky patterns that can trigger layout asserts.
+  final hasAlignedEnv = RegExp(r'\\begin\{(?:aligned|align\*?|gather\*?|multline\*?)\}', caseSensitive: false).hasMatch(tex);
+  final hasEquationEnv = RegExp(r'\\begin\{equation\*?\}', caseSensitive: false).hasMatch(tex);
+
+  final hasAlignmentMarker = tex.contains('&');
+  final hasLatexLineBreak = tex.contains(r'\\');
+  final rightArrowCount = RegExp(r'\\Rightarrow').allMatches(tex).length;
+
+  // Primary freeze pattern (like ID:1438): inline-delimited, multiline aligned,
+  // heavy chained transformations.
+  final riskyInlineAligned = !isDisplayMode && hasAlignedEnv && hasLatexLineBreak && hasAlignmentMarker;
+  final denseChainedInline = !isDisplayMode && hasAlignedEnv && rightArrowCount >= 3;
+
+  // Equation blocks embedded in inline delimiters are also risky.
+  final inlineEquationEnv = !isDisplayMode && hasEquationEnv;
+
+  return riskyInlineAligned || denseChainedInline || inlineEquationEnv;
+}
+
+/// Inline formulas shorter than this (in TeX source characters) stay in one
+/// span, so short ones such as `a = 2` are never split across lines.
+const _kInlineBreakMinTexLength = 20;
+
+/// Appends an empty ord (`{}` in TeX) to a broken part so its trailing
+/// relation or binary operator keeps the spacing it had before the split:
+/// a binary operator at the end of a row turns into an ord and loses its
+/// spacing, and a relation loses the space on its right.
+SyntaxTree _withTrailingOrd(SyntaxTree part) {
+  return SyntaxTree(
+    greenRoot: EquationRowNode(
+      children: [...part.greenRoot.children, EquationRowNode.empty()],
+    ),
+  );
+}
+
+String _prepareTex(
+  String tex, {
+  required bool displayMode,
+  required LatexHtmlWidgetFactoryConfig config,
+}) {
+  final normalizedTex = shrinkScriptFractions(
+    normalizeLeftAlignedBlocks(expandArrayColumnRepeats(tex)),
+  );
+  return !displayMode && config.inlineFracAsDisplay
+      ? promoteInlineFractions(normalizedTex)
+      : normalizedTex;
 }
 
 /// Helper class that encapsulates the math widget building logic.
@@ -97,6 +264,33 @@ class _MathWidgetBuilder {
   final BuildTree tree;
   final bool forceDisplayMode;
   final bool forceInlineMode;
+
+  /// Builds one inline part of a formula already split by
+  /// `LatexHtmlWidgetFactory._splitInlineMath`.
+  Widget buildPart(SyntaxTree ast) {
+    final styleData = LatexStyleData(
+      color: config.defaultColor,
+      fontSize: config.baseFontSize,
+      fontFamily: config.defaultFontFamily,
+    ).merge(_extractStyles());
+    final mathFontSize = (styleData.fontSize ?? config.baseFontSize) * config.primaryScaleInline;
+
+    return Builder(
+      builder: (context) {
+        final color = styleData.color ?? config.defaultColor ?? (Theme.of(context).brightness == Brightness.dark ? Colors.white : Colors.black);
+        final widget = Math(
+          ast: ast,
+          mathStyle: MathStyle.text,
+          textScaleFactor: 1,
+          options: MathOptions(style: MathStyle.text, color: color, fontSize: mathFontSize),
+          textStyle: styleData.toTextStyle().copyWith(fontSize: mathFontSize),
+        );
+
+        // A single part can still be wider than the line (e.g. a long root).
+        return _wrapResponsive(child: widget, maxWidth: double.infinity, contentMaxWidth: double.infinity);
+      },
+    );
+  }
 
   Widget build() {
     final rawText = tree.element.text;
@@ -119,8 +313,7 @@ class _MathWidgetBuilder {
     if (forceDisplayMode) displayMode = true;
     if (forceInlineMode) displayMode = false;
 
-    final normalizedTex = shrinkScriptFractions(normalizeLeftAlignedBlocks(expandArrayColumnRepeats(parsed.tex)));
-    final tex = !displayMode && config.inlineFracAsDisplay ? promoteInlineFractions(normalizedTex) : normalizedTex;
+    final tex = _prepareTex(parsed.tex, displayMode: displayMode, config: config);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -140,7 +333,7 @@ class _MathWidgetBuilder {
               : customWidget;
         }
 
-        if (config.enableFallback && _shouldPreferMath2Svg(tex, isDisplayMode: displayMode)) {
+        if (config.enableFallback && _shouldPreferMath2Svg(config, tex, isDisplayMode: displayMode)) {
           final dynamicWidth = _calculateLatexWidth(tex, fontSize, width);
           final earlyFallback = _buildMath2SvgFallback(
             tex: tex,
@@ -225,31 +418,6 @@ class _MathWidgetBuilder {
         : fallback;
   }
 
-  bool _shouldPreferMath2Svg(String tex, {required bool isDisplayMode}) {
-    if (!config.mathJaxSupported) {
-      return false;
-    }
-
-    // Keep flutter_math_fork as default renderer for quality/performance.
-    // Only pre-route known risky patterns that can trigger layout asserts.
-    final hasAlignedEnv = RegExp(r'\\begin\{(?:aligned|align\*?|gather\*?|multline\*?)\}', caseSensitive: false).hasMatch(tex);
-    final hasEquationEnv = RegExp(r'\\begin\{equation\*?\}', caseSensitive: false).hasMatch(tex);
-
-    final hasAlignmentMarker = tex.contains('&');
-    final hasLatexLineBreak = tex.contains(r'\\');
-    final rightArrowCount = RegExp(r'\\Rightarrow').allMatches(tex).length;
-
-    // Primary freeze pattern (like ID:1438): inline-delimited, multiline aligned,
-    // heavy chained transformations.
-    final riskyInlineAligned = !isDisplayMode && hasAlignedEnv && hasLatexLineBreak && hasAlignmentMarker;
-    final denseChainedInline = !isDisplayMode && hasAlignedEnv && rightArrowCount >= 3;
-
-    // Equation blocks embedded in inline delimiters are also risky.
-    final inlineEquationEnv = !isDisplayMode && hasEquationEnv;
-
-    return riskyInlineAligned || denseChainedInline || inlineEquationEnv;
-  }
-
   Widget _buildMath2SvgFallback({
     required String tex,
     required String rawText,
@@ -301,7 +469,7 @@ class _MathWidgetBuilder {
   }
 
   bool _isDisplayMath(String tex) {
-    if (_shouldPreferMath2Svg(tex, isDisplayMode: true)) {
+    if (_shouldPreferMath2Svg(config, tex, isDisplayMode: true)) {
       return true;
     }
 
@@ -557,7 +725,10 @@ class _MathWidgetBuilder {
       return false;
     }
 
-    if (config.autoLineBreakDisplayOnly && !displayMode) {
+    // Inline formulas are split into separate inline spans at parse time
+    // (see `_splitInlineMath`); a Wrap block here would sit inside the text
+    // as one rectangle and let following words float beside it.
+    if (!displayMode) {
       return false;
     }
 

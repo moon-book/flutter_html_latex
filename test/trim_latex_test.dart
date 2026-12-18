@@ -39,6 +39,8 @@ void main() {
             'x \$$tex\$ y',
             style: const TextStyle(fontSize: 16),
             mathJaxSupported: false,
+            // Measure the whole formula: keep it in one span.
+            autoLineBreakDisplayOnly: true,
             enableFallback: true,
           ),
         ),
