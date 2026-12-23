@@ -3,6 +3,7 @@ import 'package:flutter_math_fork/ast.dart' show EquationRowNode, SyntaxTree;
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_tex/flutter_tex.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
+import 'package:fwfh_svg/fwfh_svg.dart';
 
 import 'flutter_html_latex_runtime.dart';
 import 'helper/array_column_spec.dart';
@@ -43,12 +44,31 @@ import 'style_parser.dart';
 /// final factory = LatexHtmlWidgetFactory(config: config);
 /// HtmlWidget(html, factoryBuilder: () => factory);
 /// ```
-class LatexHtmlWidgetFactory extends WidgetFactory {
+class LatexHtmlWidgetFactory extends WidgetFactory with SvgFactory {
   /// Creates a [LatexHtmlWidgetFactory] with optional customization config.
   LatexHtmlWidgetFactory({LatexHtmlWidgetFactoryConfig? config}) : config = config ?? const LatexHtmlWidgetFactoryConfig();
 
   /// The configuration for this factory instance.
   final LatexHtmlWidgetFactoryConfig config;
+
+  /// [SvgFactory] sets no error builder, so a broken SVG would load forever.
+  @override
+  Widget? buildImageWidget(BuildTree meta, ImageSource src) {
+    final built = super.buildImageWidget(meta, src);
+    if (built is! SvgPicture) return built;
+
+    return SvgPicture(
+      built.bytesLoader,
+      width: built.width,
+      height: built.height,
+      fit: built.fit,
+      allowDrawingOutsideViewBox: built.allowDrawingOutsideViewBox,
+      placeholderBuilder: built.placeholderBuilder,
+      semanticsLabel: built.semanticsLabel,
+      excludeFromSemantics: built.excludeFromSemantics,
+      errorBuilder: (context, error, _) => onErrorBuilder(context, meta, error, src) ?? widget0,
+    );
+  }
 
   @override
   void parse(BuildTree tree) {
