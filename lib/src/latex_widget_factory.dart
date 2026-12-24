@@ -109,8 +109,30 @@ class LatexHtmlWidgetFactory extends WidgetFactory with SvgFactory {
       );
     }
 
+    if (tree.element.localName == 'table' && !_hasSizedCell(tree)) {
+      tree.register(_fullWidthTableOp);
+    }
+
     super.parse(tree);
   }
+
+  /// Tables without any width would shrink to their content. This is only a
+  /// default style, so a width set on the table itself still wins.
+  static final _fullWidthTableOp = BuildOp(
+    debugLabel: 'table--full-width',
+    defaultStyles: (_) => const {'width': '100%'},
+  );
+
+  static final _widthStyle = RegExp(
+    r'(^|;)\s*width\s*:',
+    caseSensitive: false,
+  );
+
+  /// Whether any cell sets its own width. A table width would make all columns
+  /// of such a table equally wide.
+  static bool _hasSizedCell(BuildTree tree) => tree.element
+      .querySelectorAll('td, th')
+      .any((cell) => _widthStyle.hasMatch(cell.attributes['style'] ?? ''));
 
   /// Splits a long inline formula at its TeX break points (after top-level
   /// relations and binary operators) so each part becomes its own inline
