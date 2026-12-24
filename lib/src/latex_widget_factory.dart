@@ -109,30 +109,54 @@ class LatexHtmlWidgetFactory extends WidgetFactory with SvgFactory {
       );
     }
 
-    if (tree.element.localName == 'table' && !_hasSizedCell(tree)) {
-      tree.register(_fullWidthTableOp);
+    if (tree.element.localName == 'table') {
+      _fillWidth(tree);
     }
 
     super.parse(tree);
   }
 
-  /// Tables without any width would shrink to their content. This is only a
-  /// default style, so a width set on the table itself still wins.
-  static final _fullWidthTableOp = BuildOp(
-    debugLabel: 'table--full-width',
-    defaultStyles: (_) => const {'width': '100%'},
+  static final _width = RegExp(
+    r'(^|;)\s*width\s*:[^;]*',
+    caseSensitive: false,
   );
-
-  static final _widthStyle = RegExp(
-    r'(^|;)\s*width\s*:',
+  static final _pxWidth = RegExp(
+    r'(^|;)\s*width\s*:\s*[\d.]+px',
     caseSensitive: false,
   );
 
-  /// Whether any cell sets its own width. A table width would make all columns
-  /// of such a table equally wide.
-  static bool _hasSizedCell(BuildTree tree) => tree.element
-      .querySelectorAll('td, th')
-      .any((cell) => _widthStyle.hasMatch(cell.attributes['style'] ?? ''));
+  /// Makes a table fill the available width, whatever width was saved with it.
+  /// Borders, alignment and colors are kept.
+  static void _fillWidth(BuildTree tree) {
+    final table = tree.element;
+    final cells = table.querySelectorAll('td, th').where((cell) {
+      var parent = cell.parent;
+      while (parent != null && parent.localName != 'table') {
+        parent = parent.parent;
+      }
+      return parent == table;
+    }).toList();
+
+    // px widths are the columns saved by the editor: a table width would make
+    // them all equal.
+    if (cells.any((c) => _pxWidth.hasMatch(c.attributes['style'] ?? ''))) {
+      return;
+    }
+
+    _replaceWidth(table.attributes, 'width: 100%');
+    for (final cell in cells) {
+      // Same padding as the editor. A % width would be applied twice and break
+      // the text into letters.
+      _replaceWidth(cell.attributes, 'padding: 5px 3px');
+    }
+  }
+
+  /// Drops the saved width and adds [css] at the end, where it wins over the
+  /// other inline styles. `width: auto` instead would lose centering on resize.
+  static void _replaceWidth(Map<Object, String> attributes, String css) {
+    final style = (attributes['style'] ?? '').replaceAll(_width, '');
+    attributes['style'] = '$style; $css';
+  }
 
   /// Splits a long inline formula at its TeX break points (after top-level
   /// relations and binary operators) so each part becomes its own inline
