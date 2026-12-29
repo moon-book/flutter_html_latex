@@ -702,7 +702,9 @@ mixin _ClipChildrenMixin on ParentableNode<GreenNode> {
         head = child;
       }
     }
-    if (childIndex2Ceil != childIndex2 &&
+    // When both positions fall inside the same child, `head` already holds it.
+    if ((head == null || childIndex1Floor != childIndex2Floor) &&
+        childIndex2Ceil != childIndex2 &&
         childIndex2Floor >= 0 &&
         childIndex2Floor <= children.length - 1) {
       final child = children[childIndex2Floor];
